@@ -31,7 +31,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
       - name: Build one-file binary
-        run: pyinstaller --onefile --windowed --name Pantallazo --icon ${{ matrix.icon }} pantallazo.py
+        run: pyinstaller --onefile --windowed --name Pantallazo --icon ${{ matrix.icon }} --add-data icon.png:. pantallazo.py
       - uses: actions/upload-artifact@v4
         with:
           name: Pantallazo-${{ runner.os }}

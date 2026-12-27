@@ -38,7 +38,7 @@ WAYLAND = (not IS_WIN) and os.environ.get("XDG_SESSION_TYPE", "").lower() == "wa
 APP = "Pantallazo"
 REPO_URL = "https://github.com/jotatek/Pantallazo"
 RAW_URL = "https://raw.githubusercontent.com/jotatek/Pantallazo/HEAD/pantallazo.py"
-VERSION = "1.6"  # súbela en cada cambio
+VERSION = "2.3"  # súbela en cada cambio
 
 if IS_WIN:
     try:
@@ -58,12 +58,14 @@ STRINGS = {
     "es": {
         "prefs": "Preferencias", "hotkeys": "Atajos", "image": "Imagen", "post": "Post-captura",
         "lang_btn": "English", "version": "Versión",
-        "about": "Acerca de", "m_full": "Pantalla", "m_region": "Región", "m_window": "Ventana", "m_config": "Configuración", "m_close": "Cerrar", "check_upd": "Buscar actualización", "checking": "Comprobando...",
+        "about": "Acerca de", "m_full": "Pantalla", "m_region": "Región", "m_window": "Ventana", "m_config": "Configuración", "m_copy": "Copiar", "m_open": "Abrir archivo", "m_folder": "Abrir carpeta de capturas", "m_close": "Cerrar", "check_upd": "Buscar actualización", "checking": "Comprobando...",
         "upd_new": "Hay una versión nueva: {}. Descárgala desde GitHub.",
         "upd_ok": "Tienes la última versión.", "upd_fail": "No se pudo comprobar. Revisa la conexión.", "status_ready": "Listo",
         "cap_full": "Pantalla completa", "cap_region": "Región", "cap_window": "Ventana",
         "hide": "Ocultar esta ventana al capturar",
         "tray_close": "Al cerrar, minimizar a la bandeja",
+        "thumb": "Círculo: mostrar miniatura tras capturar",
+        "fade": "Círculo: semitransparente en reposo",
         "autostart": "Iniciar con el sistema, oculta",
         "wayland_hk_info": "En Wayland el sistema bloquea los atajos globales. Asigna atajos de KDE/GNOME a:\n  pantallazo.py --full | --region | --window",
         "hk_info": "Pulsa el campo y escribe la combinación (Esc cancela).",
@@ -101,12 +103,14 @@ STRINGS = {
     "en": {
         "prefs": "Preferences", "hotkeys": "Hot-Keys", "image": "Image", "post": "Post-Capture",
         "lang_btn": "Español", "version": "Version",
-        "about": "About", "m_full": "Screen", "m_region": "Region", "m_window": "Window", "m_config": "Settings", "m_close": "Close", "check_upd": "Check for updates", "checking": "Checking...",
+        "about": "About", "m_full": "Screen", "m_region": "Region", "m_window": "Window", "m_config": "Settings", "m_copy": "Copy", "m_open": "Open file", "m_folder": "Open captures folder", "m_close": "Close", "check_upd": "Check for updates", "checking": "Checking...",
         "upd_new": "New version available: {}. Download it from GitHub.",
         "upd_ok": "You have the latest version.", "upd_fail": "Could not check. Verify your connection.", "status_ready": "Ready",
         "cap_full": "Capture Screen", "cap_region": "Capture Region", "cap_window": "Capture Window",
         "hide": "Hide this window while capturing",
         "tray_close": "Minimize to tray on close",
+        "thumb": "Circle: show thumbnail after capture",
+        "fade": "Circle: see-through when idle",
         "autostart": "Start with system, hidden",
         "wayland_hk_info": "Wayland blocks global hotkeys. Assign KDE/GNOME shortcuts to:\n  pantallazo.py --full | --region | --window",
         "hk_info": "Click a field and press the key combination (Esc cancels).",
@@ -154,7 +158,7 @@ DEFAULT_WM = dict(text="Jaime %#d-%b-%y %#H.%M", font="Segoe UI" if IS_WIN else 
                   wrap=True, size=8, style="Italic", weight="Bold", underline=True, strike=False,
                   halign="Right", valign="Bottom", angle=-45, color="#800000", opacity=100)
 
-DEFAULT = dict(lang="es", hide=True, cursor=False, resize=False, resize_pct=50, wm_on=False,
+DEFAULT = dict(thumb=True, fade=True, lang="es", hide=True, cursor=False, resize=False, resize_pct=50, wm_on=False,
                hk_full="<print_screen>", hk_region="<ctrl>+<print_screen>",
                hk_window="<ctrl>+<shift>+<print_screen>",
                save=True, folder=os.path.join(os.path.expanduser("~"), "Pictures"),
@@ -240,6 +244,15 @@ def fmt_time(t):
 
 # ------------------------------------------------------------------ logotipo "Visor"
 def make_logo(size=64):
+    """El logo de icon.png; si falta el archivo, uno dibujado."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.png")
+    try:
+        return Image.open(path).convert("RGBA").resize((size, size), Image.LANCZOS)
+    except Exception:
+        return drawn_logo(size)
+
+
+def drawn_logo(size=64):
     """Cuadrado redondeado grafito, esquinas de visor blancas y barras rojas."""
     S = 512
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
@@ -522,6 +535,15 @@ def list_windows_win():
         cloaked = ctypes.c_int(0)
         dw.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
         if cloaked.value:
+            return True
+        # capas invisibles (overlays de gráficas, juegos...) y el escritorio:
+        # suelen ocupar toda la pantalla y se "comían" el clic
+        ex = u.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
+        if ex & (0x20 | 0x80 | 0x08000000):  # transparente al ratón, herramienta, sin foco
+            return True
+        clase = ctypes.create_unicode_buffer(64)
+        u.GetClassNameW(hwnd, clase, 64)
+        if clase.value in ("Progman", "WorkerW"):
             return True
         r = wintypes.RECT()
         if dw.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(r), ctypes.sizeof(r)) != 0:
@@ -1140,6 +1162,8 @@ class App:
         self.check(P, tr("hide"), "hide", 0)
         self.check(P, tr("tray_close"), "tray_close", 1)
         self.check(P, tr("autostart"), "autostart", 2, on_change=set_autostart)
+        self.check(P, tr("thumb"), "thumb", 3)
+        self.check(P, tr("fade"), "fade", 4)
 
     def build_hotkeys(self):
         P = "hotkeys"
@@ -1499,7 +1523,7 @@ class App:
 
 
 # ------------------------------------------------------------------ modo CLI de una captura
-def cli_capture(mode):
+def cli_capture(mode, info=None):
     cfg = load_cfg()
     if mode == "window" and WAYLAND:
         img, err = grab_window_wayland(), tr("spectacle_fail")
@@ -1550,6 +1574,8 @@ def cli_capture(mode):
         img = process_image(img, cfg)
         text, path = save_result(img, cfg, notify_desktop)
         print(text)
+        if info is not None:
+            info.update(img=img, path=path)
         return 0
     except Exception as e:
         notify_desktop(str(e), tr("error"))
@@ -1558,13 +1584,17 @@ def cli_capture(mode):
 
 
 # ------------------------------------------------------------------ menú redondo
-MENU_SIZE = 220
+MENU_SIZE = 220  # medidas del dibujo
+MENU_PX = 160    # tamaño en pantalla: cambia este para agrandar o encoger
+MENU_ALPHA = 0.55    # opacidad en reposo (1.0 = sin transparencia)
+THUMB_MS = 4000      # cuánto dura la miniatura
 # modo, texto, ángulo inicial del sector (grados, sentido antihorario)
 MENU_SECTORS = (("full", "m_full", 30), ("window", "m_window", 150), ("region", "m_region", 270))
 
 
-def menu_hit(x, y):
+def menu_hit(x, y, d=MENU_SIZE):
     """Qué hay bajo el punto: "full", "region", "window", "close" o None."""
+    x, y = x * MENU_SIZE / d, y * MENU_SIZE / d
     c = MENU_SIZE / 2
     dx, dy = x - c, c - y
     r = math.hypot(dx, dy)
@@ -1578,7 +1608,7 @@ def menu_hit(x, y):
 
 def make_round(win):
     """Recorta la ventana en círculo."""
-    d = MENU_SIZE
+    d = win.winfo_reqwidth()
     if IS_WIN:
         win.attributes("-transparentcolor", "#ff00ff")
         return
@@ -1604,32 +1634,197 @@ def make_round(win):
         pass  # sin la extensión Shape se ve cuadrado, pero funciona
 
 
-def radial_menu(pos):
-    """Muestra el círculo y devuelve el modo elegido, o None si se cierra.
-    pos guarda dónde lo ha dejado el usuario."""
+def draw_menu(d, over=None):
+    """Dibuja el círculo a 4x y lo reduce, para que no se vean dientes de sierra."""
+    k = d * 4 / MENU_SIZE  # las medidas van sobre un círculo de 220
+    img = Image.new("RGB", (d * 4, d * 4), "#15181c")
+    g = ImageDraw.Draw(img)
+
+    def box(x0, y0, x1, y1):
+        return [x0 * k, y0 * k, x1 * k, y1 * k]
+
+    def line(pts, color="white", w=2):
+        g.line([(x * k, y * k) for x, y in pts], fill=color, width=round(w * k), joint="curve")
+
+    for mode, label, start in MENU_SECTORS:
+        # Pillow cuenta los ángulos en sentido horario
+        g.pieslice(box(4, 4, 216, 216), -(start + 120), -start,
+                   fill="#414957" if mode == over else GRAPHITE)
+    for _, _, start in MENU_SECTORS:
+        a = math.radians(start)
+        line([(110, 110), (110 + 107 * math.cos(a), 110 - 107 * math.sin(a))], "#15181c", 4)
+    font = find_font("Segoe UI", True, False, round(15 * k))
+    for mode, label, start in MENU_SECTORS:
+        a = math.radians(start + 60)
+        x, y = 110 + 71 * math.cos(a), 110 - 71 * math.sin(a)
+        if mode == "full":  # monitor
+            g.rounded_rectangle(box(x - 13, y - 22, x + 13, y - 4), 3 * k, outline="white", width=round(2 * k))
+            line([(x, y - 4), (x, y + 1)])
+            line([(x - 7, y + 1), (x + 7, y + 1)])
+        elif mode == "region":  # esquinas de selección
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    cx, cy = x + 13 * sx, y - 10 + 11 * sy
+                    line([(cx - 7 * sx, cy), (cx, cy), (cx, cy - 7 * sy)])
+        else:  # ventana
+            g.rounded_rectangle(box(x - 13, y - 21, x + 13, y + 1), 3 * k, outline="white", width=round(2 * k))
+            line([(x - 13, y - 14), (x + 13, y - 14)])
+        g.text((x * k, (y + 14) * k), tr(label), font=font, fill="white", anchor="mm")
+    g.ellipse(box(75, 75, 145, 145), fill="#15181c")
+    g.ellipse(box(80, 80, 140, 140), fill="#f0705a" if over == "close" else RED)
+    line([(100, 100), (120, 120)], w=3.5)
+    line([(120, 100), (100, 120)], w=3.5)
+    img = img.resize((d, d), Image.LANCZOS)
+    # fuera del círculo: magenta (transparente en Windows; en Linux se recorta)
+    mask = Image.new("L", (d, d), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, d - 1, d - 1], fill=255)
+    out = Image.new("RGB", (d, d), "#ff00ff")
+    out.paste(img, (0, 0), mask)
+    return out
+
+
+TEMP_PIN = "pantallazo_pin_"
+
+
+def pin_capture(img, path, x, y):
+    """Fija la captura en un proceso aparte: sigue ahí aunque se cierre el círculo."""
+    try:
+        if not path:  # no se guardó en archivo: copia temporal
+            fd, path = tempfile.mkstemp(prefix=TEMP_PIN, suffix=".png")
+            os.close(fd)
+            img.save(path)
+        cmd = [sys.executable]
+        if not getattr(sys, "frozen", False):
+            cmd.append(os.path.abspath(__file__))
+        cmd += ["--pin", path, "--pos", str(x), str(y)]
+        subprocess.Popen(cmd, start_new_session=True)
+    except Exception as e:
+        notify_desktop(str(e), tr("error"))
+
+
+def pinned_window(path, pos=None):
+    """Captura flotante: arrastrar mueve, la rueda cambia el tamaño, doble clic cierra."""
     load_cfg()  # idioma
-    d, chosen = MENU_SIZE, []
+    img = Image.open(path).convert("RGB")
+    temporal = os.path.basename(path).startswith(TEMP_PIN)
+    if temporal:
+        os.remove(path)
     root = tk.Tk(className="pantallazo")
     root.withdraw()
     root.overrideredirect(True)
+    root.configure(bg=RED)
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    scale = [min(1.0, sw * 0.4 / img.width, sh * 0.4 / img.height)]
+    lbl = tk.Label(root, bd=0, padx=0, pady=0, highlightthickness=0, cursor="fleur")
+    lbl.pack(padx=2, pady=2)
+
+    def render():
+        w, h = max(1, round(img.width * scale[0])), max(1, round(img.height * scale[0]))
+        lbl.image = ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS), master=root)
+        lbl.config(image=lbl.image)
+        root.geometry(f"{w + 4}x{h + 4}")
+
+    def zoom(up):
+        new = scale[0] * (1.15 if up else 1 / 1.15)
+        # ni diminuta ni más grande que el doble
+        if up and new > 2.0 or not up and max(img.size) * new < 80:
+            return
+        scale[0] = new
+        render()
+
+    start = {}
+    lbl.bind("<ButtonPress-1>", lambda e: start.update(x=e.x_root - root.winfo_x(), y=e.y_root - root.winfo_y()))
+    lbl.bind("<B1-Motion>", lambda e: root.geometry(f"+{e.x_root - start['x']}+{e.y_root - start['y']}"))
+    lbl.bind("<Double-Button-1>", lambda e: root.destroy())
+    lbl.bind("<MouseWheel>", lambda e: zoom(e.delta > 0))  # Windows
+    lbl.bind("<Button-4>", lambda e: zoom(True))  # Linux
+    lbl.bind("<Button-5>", lambda e: zoom(False))
+    menu = tk.Menu(root, tearoff=0)
+    menu.add_command(label=tr("m_copy"), command=lambda: to_clipboard(img))
+    if not temporal:
+        menu.add_command(label=tr("m_open"), command=lambda: open_file(path))
+    menu.add_command(label=tr("m_close"), command=root.destroy)
+    lbl.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
+    render()
+    if pos:
+        x = max(0, min(pos[0], sw - round(img.width * scale[0]) - 4))
+        y = max(0, min(pos[1], sh - round(img.height * scale[0]) - 4))
+        root.geometry(f"+{x}+{y}")
+    root.deiconify()
+    root.attributes("-topmost", True)
+    root.mainloop()
+
+
+def show_thumbnail(root, img, path):
+    """Miniatura abajo a la derecha. Un clic abre la captura."""
+    small = img.copy()
+    small.thumbnail((240, 160))
+    win = tk.Toplevel(root)
+    win.overrideredirect(True)
+    photo = ImageTk.PhotoImage(small, master=win)
+    win.configure(bg="white")
+    lbl = tk.Label(win, image=photo, bd=0, padx=0, pady=0, highlightthickness=0, cursor="hand2")
+    lbl.image = photo
+    lbl.pack(padx=3, pady=3)
+    w, h = small.width + 6, small.height + 6
+    win.geometry(f"{w}x{h}+{win.winfo_screenwidth() - w - 24}+{win.winfo_screenheight() - h - 72}")
+    win.attributes("-topmost", True)
+
+    # clic: abre el archivo; arrastrar: fija la captura en pantalla
+    drag = {}
+    timer = [win.after(THUMB_MS, win.destroy)]
+
+    def press(e):
+        win.after_cancel(timer[0])
+        drag.update(x=e.x_root, y=e.y_root, wx=win.winfo_x(), wy=win.winfo_y(), moved=False)
+
+    def move(e):
+        if not drag:
+            return
+        dx, dy = e.x_root - drag["x"], e.y_root - drag["y"]
+        if drag["moved"] or abs(dx) + abs(dy) > 6:
+            drag["moved"] = True
+            win.geometry(f"+{drag['wx'] + dx}+{drag['wy'] + dy}")
+
+    def release(e):
+        if not drag:
+            return
+        if drag["moved"]:
+            pin_capture(img, path, drag["wx"] + e.x_root - drag["x"], drag["wy"] + e.y_root - drag["y"])
+        elif path:
+            open_file(path)
+        win.destroy()
+
+    lbl.bind("<ButtonPress-1>", press)
+    lbl.bind("<B1-Motion>", move)
+    lbl.bind("<ButtonRelease-1>", release)
+    return win
+
+
+def radial_menu(pos, thumb=None):
+    """Muestra el círculo y devuelve el modo elegido, o None si se cierra.
+    pos guarda dónde lo ha dejado el usuario."""
+    cfg = load_cfg()  # idioma y opciones del círculo
+    idle = MENU_ALPHA if cfg["fade"] else 1.0
+    chosen = []
+    root = tk.Tk(className="pantallazo")
+    root.withdraw()
+    root.overrideredirect(True)
+    d = MENU_PX
+    if IS_WIN:  # respetar la escala de pantalla (125 %, 150 %...)
+        d = round(d * max(1.0, root.winfo_fpixels("1i") / 96))
     x, y = pos or ((root.winfo_screenwidth() - d) // 2, (root.winfo_screenheight() - d) // 2)
     root.geometry(f"{d}x{d}+{x}+{y}")
     cv = tk.Canvas(root, width=d, height=d, highlightthickness=0, bg="#ff00ff" if IS_WIN else GRAPHITE)
     cv.pack()
-    items = {}
-    for mode, label, start in MENU_SECTORS:
-        items[mode] = cv.create_arc(1, 1, d - 2, d - 2, start=start, extent=120,
-                                    fill=GRAPHITE, outline="white", width=2)
-        a = math.radians(start + 60)
-        cv.create_text(d / 2 + 72 * math.cos(a), d / 2 - 72 * math.sin(a), text=tr(label),
-                       fill="white", font=("TkDefaultFont", 10, "bold"))
-    cv.create_oval(d / 2 - 34, d / 2 - 34, d / 2 + 34, d / 2 + 34, fill=RED, outline="white", width=2)
-    cv.create_text(d / 2, d / 2, text="✕", fill="white", font=("TkDefaultFont", 18, "bold"))
+    frames = {m: ImageTk.PhotoImage(draw_menu(d, m), master=root)
+              for m in (None, "full", "region", "window", "close")}
+    item = cv.create_image(0, 0, anchor="nw", image=frames[None])
 
     def hover(e):
-        over = menu_hit(e.x, e.y)
-        for mode, item in items.items():
-            cv.itemconfig(item, fill="#4a515c" if mode == over else GRAPHITE)
+        cv.itemconfig(item, image=frames[menu_hit(e.x, e.y, d)])
+
+    cv.bind("<Leave>", lambda e: cv.itemconfig(item, image=frames[None]))
 
     drag = {}
 
@@ -1648,7 +1843,7 @@ def radial_menu(pos):
         if drag.get("moved"):
             drag.clear()
             return
-        hit = menu_hit(e.x, e.y)
+        hit = menu_hit(e.x, e.y, d)
         if hit:
             if hit != "close":
                 chosen.append(hit)
@@ -1661,7 +1856,15 @@ def radial_menu(pos):
         pos[:] = root.winfo_x(), root.winfo_y()
         root.destroy()
 
+    def open_folder():
+        try:
+            os.makedirs(cfg["folder"], exist_ok=True)
+            open_file(cfg["folder"])
+        except Exception as e:
+            notify_desktop(str(e), tr("error"))
+
     popup = tk.Menu(root, tearoff=0)
+    popup.add_command(label=tr("m_folder"), command=open_folder)
     popup.add_command(label=tr("m_config"), command=lambda: choose("config"))
     popup.add_command(label=tr("m_close"), command=lambda: choose(None))
     cv.bind("<Button-3>", lambda e: popup.tk_popup(e.x_root, e.y_root))
@@ -1675,6 +1878,12 @@ def radial_menu(pos):
     make_round(root)
     root.attributes("-topmost", True)
     root.focus_force()
+    # tenue en reposo, sólido al acercar el ratón
+    root.attributes("-alpha", idle)
+    cv.bind("<Enter>", lambda e: root.attributes("-alpha", 1.0))
+    cv.bind("<Leave>", lambda e: root.attributes("-alpha", idle), add="+")
+    if thumb and cfg["thumb"]:
+        show_thumbnail(root, *thumb)
     root.mainloop()
     return chosen[0] if chosen else None
 
@@ -1685,23 +1894,32 @@ def main():
     ap.add_argument("--region", action="store_true", help="captura de región y sale")
     ap.add_argument("--window", action="store_true", help="captura de ventana y sale")
     ap.add_argument("--menu", action="store_true", help="círculo flotante con las tres capturas")
+    ap.add_argument("--pin", metavar="IMAGEN", help="fija una imagen en pantalla")
+    ap.add_argument("--pos", nargs=2, type=int, help=argparse.SUPPRESS)
     ap.add_argument("--hidden", action="store_true", help="arranca oculta en la bandeja")
     ap.add_argument("--export-icons", action="store_true", help="genera icon.png e icon.ico")
     args = ap.parse_args()
     if args.export_icons:
         export_icons()
         return 0
+    if args.pin:
+        pinned_window(args.pin, args.pos)
+        return 0
     if args.menu or not (args.hidden or args.full or args.region or args.window):
-        pos = []
+        pos, thumb = [], None
         while True:  # tras cada captura vuelve a salir, hasta pulsar la X
-            mode = radial_menu(pos)
+            mode = radial_menu(pos, thumb)
+            thumb = None
             if mode is None:
                 return 0
             if mode == "config":
                 App(config_only=True)  # al cerrar esa ventana vuelve el círculo
                 continue
             time.sleep(0.4)  # que el círculo desaparezca antes de capturar
-            cli_capture(mode)
+            info = {}
+            cli_capture(mode, info)
+            if info:
+                thumb = (info["img"], info["path"])
     for mode in ("full", "region", "window"):
         if getattr(args, mode):
             return cli_capture(mode)
