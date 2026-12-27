@@ -7,6 +7,7 @@ Dependencias: pillow, mss, pynput, pystray
 import argparse
 import io
 import json
+import math
 import os
 import queue
 import re
@@ -16,6 +17,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
+import webbrowser
 import tkinter as tk
 from tkinter import colorchooser, filedialog, font as tkfont, messagebox, ttk
 
@@ -33,6 +36,9 @@ IS_WIN = sys.platform.startswith("win")
 IS_LINUX = sys.platform.startswith("linux")
 WAYLAND = (not IS_WIN) and os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
 APP = "Pantallazo"
+REPO_URL = "https://github.com/jotatek/Pantallazo"
+RAW_URL = "https://raw.githubusercontent.com/jotatek/Pantallazo/HEAD/pantallazo.py"
+VERSION = "1.6"  # súbela en cada cambio
 
 if IS_WIN:
     try:
@@ -51,7 +57,10 @@ RED = "#e0533d"
 STRINGS = {
     "es": {
         "prefs": "Preferencias", "hotkeys": "Atajos", "image": "Imagen", "post": "Post-captura",
-        "lang_btn": "English", "status_ready": "Listo",
+        "lang_btn": "English", "version": "Versión",
+        "about": "Acerca de", "m_full": "Pantalla", "m_region": "Región", "m_window": "Ventana", "m_config": "Configuración", "m_close": "Cerrar", "check_upd": "Buscar actualización", "checking": "Comprobando...",
+        "upd_new": "Hay una versión nueva: {}. Descárgala desde GitHub.",
+        "upd_ok": "Tienes la última versión.", "upd_fail": "No se pudo comprobar. Revisa la conexión.", "status_ready": "Listo",
         "cap_full": "Pantalla completa", "cap_region": "Región", "cap_window": "Ventana",
         "hide": "Ocultar esta ventana al capturar",
         "tray_close": "Al cerrar, minimizar a la bandeja",
@@ -91,7 +100,10 @@ STRINGS = {
     },
     "en": {
         "prefs": "Preferences", "hotkeys": "Hot-Keys", "image": "Image", "post": "Post-Capture",
-        "lang_btn": "Español", "status_ready": "Ready",
+        "lang_btn": "Español", "version": "Version",
+        "about": "About", "m_full": "Screen", "m_region": "Region", "m_window": "Window", "m_config": "Settings", "m_close": "Close", "check_upd": "Check for updates", "checking": "Checking...",
+        "upd_new": "New version available: {}. Download it from GitHub.",
+        "upd_ok": "You have the latest version.", "upd_fail": "Could not check. Verify your connection.", "status_ready": "Ready",
         "cap_full": "Capture Screen", "cap_region": "Capture Region", "cap_window": "Capture Window",
         "hide": "Hide this window while capturing",
         "tray_close": "Minimize to tray on close",
@@ -467,6 +479,29 @@ def grab_screen():
     return None, "; ".join(errs)
 
 
+def grab_window_wayland():
+    """Spectacle espera un clic sobre la ventana. Devuelve la imagen o None."""
+    fd, path = tempfile.mkstemp(prefix="pantallazo_wm_", suffix=".png")
+    os.close(fd)
+    try:
+        cmd = ["spectacle", "-b", "-n", "-w", "-u", "-o", path]
+        # sin la sombra de la ventana, si esta versión de Spectacle lo permite
+        try:
+            if b"--no-shadow" in subprocess.run(["spectacle", "-h"], capture_output=True, timeout=5).stdout:
+                cmd.insert(1, "--no-shadow")
+        except Exception:
+            pass
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        return Image.open(path).convert("RGB")
+    except Exception:
+        return None
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 # ------------------------------------------------------------------ ventanas (X11 / Windows)
 def list_windows():
     """Lista (rect, tag) en orden z de arriba abajo. Windows: DWM; X11: EWMH."""
@@ -613,35 +648,9 @@ def process_image(img, cfg):
     if cfg["resize"] and cfg["resize_pct"] != 100:
         f = cfg["resize_pct"] / 100
         img = img.resize((max(1, int(img.width * f)), max(1, int(img.height * f))), Image.LANCZOS)
-    # Recortar decorados de ventana (solo en Wayland, después de capturar con spectacle -w -u)
-    if cfg.get("_crop_decorations", False):
-        img = _crop_window_decorations(img)
     if cfg["wm_on"]:
         img = render_wm(img, cfg["wm"], fmt_time(cfg["wm"]["text"]))
     return img
-
-def _crop_window_decorations(img):
-    """Elimina la barra de título y bordes de una captura de ventana en Wayland.
-    Detecta la altura de la barra analizando la primera fila de píxeles."""
-    if img.height < 50:  # ventana demasiado pequeña, no recortar
-        return img
-    # Estrategia: recortar 30 px como margen superior estándar,
-    # y 10 px como margen inferior. Ajustar si los primeros píxeles
-    # parecen contenido de ventana (muchos colores) en lugar de barra sólida.
-    margin_top = 30
-    # Muestreo de la fila 5: si hay muchos colores distintos, es contenido → usar menor margen
-    samples = [img.getpixel((x, 5)) for x in range(5, min(20, img.width), 5)]
-    unique = len(set(samples))
-    if unique > 20:  # muchos colores = es contenido, no solo barra sólida
-        margin_top = 10
-    new_h = max(10, img.height - margin_top - 10)  # 10 px de margen inferior
-    # Si el recorte quitaría más de un 20% de la altura, no recortar
-    # (protege ventanas cortas tipo terminal, menú, etc.)
-    if (img.height - new_h) >= img.height * 0.2:
-        return img
-    img = img.crop((0, margin_top, img.width, new_h))
-    return img
-
 
 def save_result(img, cfg, notify_fn):
     parts, path = [], None
@@ -984,6 +993,21 @@ def combo_from_event(e):
     return "+".join(parts)
 
 
+# ------------------------------------------------------------------ actualizaciones
+def version_tuple(v):
+    return tuple(int(x) for x in v.split("."))
+
+
+def remote_version():
+    """Versión publicada en GitHub, o None si no se puede comprobar."""
+    try:
+        with urllib.request.urlopen(RAW_URL, timeout=10) as r:
+            m = re.search(r'^VERSION = "([\d.]+)"', r.read().decode("utf-8"), re.M)
+        return m.group(1) if m else None
+    except Exception:
+        return None
+
+
 # ------------------------------------------------------------------ atajos globales
 HOTKEY_MODS = frozenset((keyboard.Key.ctrl, keyboard.Key.shift, keyboard.Key.alt, keyboard.Key.cmd))
 
@@ -1012,10 +1036,12 @@ class ExactHotKeys(keyboard.Listener):
 
 # ------------------------------------------------------------------ aplicación principal
 class App:
-    PAGES = ("prefs", "hotkeys", "image", "post")
+    PAGES = ("prefs", "hotkeys", "image", "post", "about")
 
-    def __init__(self, hidden=False):
+    def __init__(self, hidden=False, config_only=False):
         global LANG
+        # config_only: abierta desde el círculo, sin bandeja ni atajos
+        self.config_only = config_only
         self.cfg = load_cfg()
         LANG = self.cfg["lang"]
         self.q = queue.Queue()
@@ -1041,7 +1067,7 @@ class App:
         self.build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
-        tray_ok = self.start_tray()
+        tray_ok = not config_only and self.start_tray()
         if hidden and tray_ok:
             self.hidden = True
             self.root.withdraw()
@@ -1077,11 +1103,13 @@ class App:
             self.tabs[key] = t
             self.pages[key] = tk.Frame(self.body, bg="white", padx=18, pady=14)
         ttk.Button(side, text=tr("lang_btn"), command=self.toggle_lang).pack(side="bottom", fill="x", padx=12, pady=12)
+        tk.Label(side, text=f"{tr('version')} {VERSION}", bg="#f0f0f0", fg="#888").pack(side="bottom")
 
         self.build_prefs()
         self.build_hotkeys()
         self.build_image()
         self.build_post()
+        self.build_about()
         self.show(self.page)
 
     def show(self, name):
@@ -1236,6 +1264,29 @@ class App:
         self.check(P, tr("clip"), "clip", 3)
         self.check(P, tr("open"), "open", 4)
 
+    def build_about(self):
+        p = self.pages["about"]
+        tk.Label(p, text=f"{APP} {VERSION}", bg="white", font=("TkDefaultFont", 14, "bold")).pack(anchor="w")
+        link = tk.Label(p, text=REPO_URL, bg="white", fg="#1a5fb4", cursor="hand2")
+        link.pack(anchor="w", pady=10)
+        link.bind("<Button-1>", lambda e: webbrowser.open(REPO_URL))
+        self.upd_msg = tk.StringVar()
+        ttk.Button(p, text=tr("check_upd"), command=self.check_update).pack(anchor="w", pady=6)
+        ttk.Label(p, textvariable=self.upd_msg).pack(anchor="w")
+
+    def check_update(self):
+        self.upd_msg.set(tr("checking"))
+        # en otro hilo para no congelar la ventana
+        threading.Thread(target=lambda: self.q.put(("update", remote_version())), daemon=True).start()
+
+    def show_update(self, remote):
+        if not remote:
+            self.upd_msg.set(tr("upd_fail"))
+        elif version_tuple(remote) > version_tuple(VERSION):
+            self.upd_msg.set(tr("upd_new").format(remote))
+        else:
+            self.upd_msg.set(tr("upd_ok"))
+
     def _safe(self, var, key):
         try:
             self.set(key, max(1, min(400, int(var.get()))))
@@ -1308,8 +1359,8 @@ class App:
             except Exception:
                 pass
             self.listener = None
-        if WAYLAND:
-            return  # el sistema no permite atajos globales
+        if WAYLAND or self.config_only:
+            return  # en Wayland el sistema no permite atajos globales
         try:
             mapping = {
                 normalize_hotkey(self.cfg[k]): (lambda m=m: self.q.put(m))
@@ -1331,6 +1382,8 @@ class App:
                     kind = item[0]
                     if kind == "tray_error":
                         self.notify(item[1], tr("error"))
+                    elif kind == "update":
+                        self.show_update(item[1])
                     continue
                 if item == "quit":
                     self.quit()
@@ -1360,33 +1413,12 @@ class App:
     def capture_step(self, mode, was_visible):
         try:
             if mode == "window" and WAYLAND:
-                # En Wayland usamos spectacle con -w -u (clic para seleccionar ventana)
-                import tempfile, os
-                tmp = tempfile.mktemp(suffix=".png", prefix="pantallazo_wm_")
-                cmd = ["spectacle", "-b", "-n", "-w", "-u", "-o", tmp]
-                proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                # Esperar a que spectacle termine (máx 10s)
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
-                if not os.path.exists(tmp) or os.path.getsize(tmp) == 0:
+                img = grab_window_wayland()
+                if img is None:
                     self.notify(tr("spectacle_fail"), tr("error"))
                     self.status.set(tr("error") + ": " + tr("spectacle_fail"))
                     self.finish_capture(was_visible)
                     return
-                img = Image.open(tmp).convert("RGB")
-                # Recortar decorados de ventana (barra de título, bordes) en Wayland
-                img = _crop_window_decorations(img)
-                # Limpiar archivo temporal
-                try: os.unlink(tmp)
-                except Exception: pass
-                def done(crop, click_box=None):
-                    self.save_and_show(crop, was_visible)
-                def cancel():
-                    self.notify(tr("cancel_msg"), tr("cancel_title"))
-                    self.finish_capture(was_visible, True)
                 self.save_and_show(img, was_visible)
                 return
             img, err = grab_screen()
@@ -1469,7 +1501,12 @@ class App:
 # ------------------------------------------------------------------ modo CLI de una captura
 def cli_capture(mode):
     cfg = load_cfg()
-    img, err = grab_screen()
+    if mode == "window" and WAYLAND:
+        img, err = grab_window_wayland(), tr("spectacle_fail")
+        mode = "full"  # ya está recortada: solo falta procesar y guardar
+        cfg["cursor"] = False
+    else:
+        img, err = grab_screen()
     if img is None:
         notify_desktop(err or tr("grab_fail"), tr("error"))
         print(err or tr("grab_fail"), file=sys.stderr)
@@ -1479,10 +1516,6 @@ def cli_capture(mode):
         if p:
             draw_cursor(img, p[0], p[1])
     if mode in ("region", "window"):
-        if mode == "window" and WAYLAND:
-            notify_desktop(tr("wayland_win"), tr("error"))
-            print(tr("wayland_win"), file=sys.stderr)
-            return 1
         root = tk.Tk()
         root.withdraw()
         result = {}
@@ -1524,21 +1557,155 @@ def cli_capture(mode):
         return 1
 
 
+# ------------------------------------------------------------------ menú redondo
+MENU_SIZE = 220
+# modo, texto, ángulo inicial del sector (grados, sentido antihorario)
+MENU_SECTORS = (("full", "m_full", 30), ("window", "m_window", 150), ("region", "m_region", 270))
+
+
+def menu_hit(x, y):
+    """Qué hay bajo el punto: "full", "region", "window", "close" o None."""
+    c = MENU_SIZE / 2
+    dx, dy = x - c, c - y
+    r = math.hypot(dx, dy)
+    if r > c:
+        return None
+    if r <= 34:
+        return "close"
+    ang = (math.degrees(math.atan2(dy, dx)) - 30) % 360
+    return ("full", "window", "region")[int(ang // 120)]
+
+
+def make_round(win):
+    """Recorta la ventana en círculo."""
+    d = MENU_SIZE
+    if IS_WIN:
+        win.attributes("-transparentcolor", "#ff00ff")
+        return
+    try:
+        from Xlib import X, display
+        from Xlib.ext import shape
+        dpy = display.Display()
+        frame = dpy.create_resource_object("window", win.winfo_id())
+        # Tk envuelve la ventana: hay que recortar la de nivel superior
+        while True:
+            tree = frame.query_tree()
+            if tree.parent.id == tree.root.id:
+                break
+            frame = tree.parent
+        rects = []
+        for y in range(d):
+            half = int(math.sqrt(max(0, (d / 2) ** 2 - (y + 0.5 - d / 2) ** 2)))
+            rects.append((d // 2 - half, y, 2 * half, 1))
+        frame.shape_rectangles(shape.SO.Set, shape.SK.Bounding, X.Unsorted, 0, 0, rects)
+        dpy.sync()
+        dpy.close()
+    except Exception:
+        pass  # sin la extensión Shape se ve cuadrado, pero funciona
+
+
+def radial_menu(pos):
+    """Muestra el círculo y devuelve el modo elegido, o None si se cierra.
+    pos guarda dónde lo ha dejado el usuario."""
+    load_cfg()  # idioma
+    d, chosen = MENU_SIZE, []
+    root = tk.Tk(className="pantallazo")
+    root.withdraw()
+    root.overrideredirect(True)
+    x, y = pos or ((root.winfo_screenwidth() - d) // 2, (root.winfo_screenheight() - d) // 2)
+    root.geometry(f"{d}x{d}+{x}+{y}")
+    cv = tk.Canvas(root, width=d, height=d, highlightthickness=0, bg="#ff00ff" if IS_WIN else GRAPHITE)
+    cv.pack()
+    items = {}
+    for mode, label, start in MENU_SECTORS:
+        items[mode] = cv.create_arc(1, 1, d - 2, d - 2, start=start, extent=120,
+                                    fill=GRAPHITE, outline="white", width=2)
+        a = math.radians(start + 60)
+        cv.create_text(d / 2 + 72 * math.cos(a), d / 2 - 72 * math.sin(a), text=tr(label),
+                       fill="white", font=("TkDefaultFont", 10, "bold"))
+    cv.create_oval(d / 2 - 34, d / 2 - 34, d / 2 + 34, d / 2 + 34, fill=RED, outline="white", width=2)
+    cv.create_text(d / 2, d / 2, text="✕", fill="white", font=("TkDefaultFont", 18, "bold"))
+
+    def hover(e):
+        over = menu_hit(e.x, e.y)
+        for mode, item in items.items():
+            cv.itemconfig(item, fill="#4a515c" if mode == over else GRAPHITE)
+
+    drag = {}
+
+    def press(e):
+        drag.update(x=e.x_root, y=e.y_root, wx=root.winfo_x(), wy=root.winfo_y(), moved=False)
+
+    def move(e):
+        if not drag:
+            return
+        dx, dy = e.x_root - drag["x"], e.y_root - drag["y"]
+        if drag["moved"] or abs(dx) + abs(dy) > 6:  # arrastrar, no clic
+            drag["moved"] = True
+            root.geometry(f"+{drag['wx'] + dx}+{drag['wy'] + dy}")
+
+    def click(e):
+        if drag.get("moved"):
+            drag.clear()
+            return
+        hit = menu_hit(e.x, e.y)
+        if hit:
+            if hit != "close":
+                chosen.append(hit)
+            pos[:] = root.winfo_x(), root.winfo_y()
+            root.destroy()
+
+    def choose(mode):
+        if mode:
+            chosen.append(mode)
+        pos[:] = root.winfo_x(), root.winfo_y()
+        root.destroy()
+
+    popup = tk.Menu(root, tearoff=0)
+    popup.add_command(label=tr("m_config"), command=lambda: choose("config"))
+    popup.add_command(label=tr("m_close"), command=lambda: choose(None))
+    cv.bind("<Button-3>", lambda e: popup.tk_popup(e.x_root, e.y_root))
+    cv.bind("<Motion>", hover)
+    cv.bind("<ButtonPress-1>", press)
+    cv.bind("<B1-Motion>", move)
+    cv.bind("<ButtonRelease-1>", click)
+    root.bind("<Escape>", lambda e: root.destroy())
+    root.deiconify()
+    root.update_idletasks()
+    make_round(root)
+    root.attributes("-topmost", True)
+    root.focus_force()
+    root.mainloop()
+    return chosen[0] if chosen else None
+
+
 def main():
     ap = argparse.ArgumentParser(description="Pantallazo - capturas con marca de agua")
     ap.add_argument("--full", action="store_true", help="captura de pantalla completa y sale")
     ap.add_argument("--region", action="store_true", help="captura de región y sale")
     ap.add_argument("--window", action="store_true", help="captura de ventana y sale")
+    ap.add_argument("--menu", action="store_true", help="círculo flotante con las tres capturas")
     ap.add_argument("--hidden", action="store_true", help="arranca oculta en la bandeja")
     ap.add_argument("--export-icons", action="store_true", help="genera icon.png e icon.ico")
     args = ap.parse_args()
     if args.export_icons:
         export_icons()
         return 0
+    if args.menu or not (args.hidden or args.full or args.region or args.window):
+        pos = []
+        while True:  # tras cada captura vuelve a salir, hasta pulsar la X
+            mode = radial_menu(pos)
+            if mode is None:
+                return 0
+            if mode == "config":
+                App(config_only=True)  # al cerrar esa ventana vuelve el círculo
+                continue
+            time.sleep(0.4)  # que el círculo desaparezca antes de capturar
+            cli_capture(mode)
     for mode in ("full", "region", "window"):
         if getattr(args, mode):
             return cli_capture(mode)
-    App(hidden=args.hidden)
+    App(hidden=True)  # solo --hidden llega aquí: bandeja y atajos
     return 0
 
 
