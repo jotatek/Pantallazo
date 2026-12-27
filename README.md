@@ -9,30 +9,28 @@
 ![Python](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)
 ![Plataformas](https://img.shields.io/badge/Plataformas-Windows%20%7C%20Linux-555)
 
+[Instalación](#instalación) · [Uso](#uso) · [Configuración](#configuración) · [Problemas](#solución-de-problemas)
+
 </div>
 
 ---
 
-## Índice
-
-- [Funciones](#funciones)
-- [Instalación](#instalación)
-- [Uso](#uso)
-- [Configuración](#configuración)
-- [Compatibilidad](#compatibilidad)
-- [Solución de problemas](#solución-de-problemas)
-- [Actualizar y desinstalar](#actualizar-y-desinstalar)
-- [Desarrollo](#desarrollo)
-
 ## Funciones
 
-- **Círculo flotante** con tres capturas: pantalla, región y ventana. Se puede arrastrar y no debe salir en las capturas.
-- **Marca de agua** configurable: texto con fecha y hora, fuente, color, ángulo, alineación y opacidad, con vista previa.
-- **Después de capturar:** guardar en `png`, `jpg` o `bmp`, copiar al portapapeles y abrir el archivo.
-- **Opciones de imagen:** redimensionar e incluir el cursor.
-- **Atajos globales** (Windows y Linux X11) e icono en la bandeja.
-- **Línea de órdenes** para asignar capturas a atajos del escritorio.
-- **Español e inglés**, y aviso de versiones nuevas en *Acerca de*.
+### Captura a un clic
+- **Círculo flotante** con tres modos: pantalla, región y ventana. Se arrastra a donde quieras y se quita solo mientras captura.
+- **Semitransparente en reposo**, para que estorbe poco.
+- **Acceso directo a tu carpeta** de capturas con el clic derecho.
+
+### Después de capturar
+- **Miniatura** durante unos segundos: un clic abre la captura.
+- **Capturas fijadas:** arrastra la miniatura y la imagen se queda flotando mientras copias datos o comparas.
+- Guardado en `png`, `jpg` o `bmp`, copia al portapapeles y apertura automática, según lo que actives.
+
+### Personalización
+- **Marca de agua** con fecha y hora: fuente, color, ángulo, alineación y opacidad, con vista previa.
+- Redimensionado e inclusión del cursor.
+- Interfaz en **español e inglés**, y aviso de versiones nuevas.
 
 ## Instalación
 
@@ -71,10 +69,23 @@ Abre **Pantallazo** y aparecerá el círculo flotante.
 | Clic en **Región** | Arrastra para elegir la zona (`Esc` cancela) |
 | Clic en **Ventana** | Haz clic en la ventana que quieras |
 | Arrastrar el círculo | Lo cambia de sitio |
-| Clic derecho | **Configuración** o **Cerrar** |
+| Clic derecho | **Abrir carpeta de capturas**, **Configuración** o **Cerrar** |
 | Clic en **✕** | Cierra el círculo |
 
 Las capturas se guardan por defecto en la carpeta `Pictures` de tu usuario.
+
+### Miniatura y capturas fijadas
+
+Tras capturar aparece una miniatura abajo a la derecha. Haz clic para abrir el archivo o **arrástrala para fijarla**.
+
+| Sobre la captura fijada | Resultado |
+|---|---|
+| Arrastrar | La mueve |
+| Rueda del ratón | La agranda o encoge |
+| Doble clic | La cierra |
+| Clic derecho | **Copiar**, **Abrir archivo** o **Cerrar** |
+
+Puedes fijar varias a la vez y siguen en pantalla aunque cierres el círculo. Ten en cuenta que saldrán en las capturas que incluyan su zona.
 
 ### Línea de órdenes
 
@@ -90,6 +101,7 @@ Desde la carpeta del proyecto, en Linux usa `.venv/bin/python` y en Windows `.ve
 | `--full` | Captura la pantalla y sale |
 | `--region` | Captura una región y sale |
 | `--window` | Captura una ventana y sale |
+| `--pin imagen.png` | Fija una imagen en pantalla |
 | `--hidden` | Arranca en la bandeja, con atajos globales |
 
 ### Atajos de teclado
@@ -114,7 +126,7 @@ Haz **clic derecho sobre el círculo → Configuración**.
 
 | Pestaña | Contenido |
 |---|---|
-| Preferencias | Ocultar al capturar, bandeja e inicio con el sistema |
+| Preferencias | Ocultar al capturar, bandeja, inicio con el sistema, miniatura y transparencia |
 | Atajos | Combinaciones de teclas |
 | Imagen | Cursor, tamaño y marca de agua |
 | Post-captura | Carpeta, formato, nombre, portapapeles y apertura |
@@ -136,8 +148,9 @@ Los ajustes se guardan en `~/.pantallazo.json`.
 **Limitaciones conocidas**
 
 - Con varios monitores, el soporte es limitado.
-- En Windows, el círculo no muestra aviso al guardar.
-- En Wayland, el círculo puede comportarse de forma distinta según el compositor.
+- En Windows, el círculo solo confirma la captura con la miniatura.
+- La miniatura y las capturas fijadas solo están disponibles desde el círculo.
+- En Wayland, el círculo y las capturas fijadas pueden comportarse de forma distinta según el compositor.
 
 ## Solución de problemas
 
@@ -146,6 +159,8 @@ Los ajustes se guardan en `~/.pantallazo.json`.
 | Sigue saliendo la versión antigua | Ciérrala del todo y comprueba la versión en *Acerca de* |
 | No copia al portapapeles en Linux | Instala `wl-clipboard` (Wayland) o `xclip` (X11) |
 | `ImprPant` abre Recortes en Windows | Desactívalo en *Configuración → Accesibilidad → Teclado* |
+| No aparece la miniatura | Actívala en *Configuración → Preferencias* |
+| Sale el logo antiguo | Comprueba que `icon.png` está junto a `pantallazo.py` |
 | El selector de región sale en mosaico | Excluye `Pantallazo` del script de tiling (Krohnkite, Polonium) |
 
 Si el fallo continúa, ejecuta la app desde una terminal y [abre una incidencia](https://github.com/jotatek/Pantallazo/issues) con el mensaje y tu sistema.
@@ -165,5 +180,5 @@ Si el fallo continúa, ejecuta la app desde una terminal y [abre una incidencia]
 Hecho con Python, Tkinter, [Pillow](https://python-pillow.org/), mss, pynput y pystray. Todo el código está en `pantallazo.py`.
 
 - Sube `VERSION` en cada publicación para que funcione el aviso de actualizaciones.
-- `python pantallazo.py --export-icons` regenera los iconos.
+- El logo se lee de `icon.png`. `python pantallazo.py --export-icons` regenera `icon.ico` a partir de él.
 - GitHub Actions compila los ejecutables al subir una etiqueta `v*` o al lanzar el flujo **Build** a mano. Se descargan como artefactos de la ejecución.
