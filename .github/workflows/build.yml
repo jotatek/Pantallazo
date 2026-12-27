@@ -1,0 +1,38 @@
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            icon: icon.ico
+            name: Pantallazo.exe
+          - os: ubuntu-latest
+            icon: icon.png
+            name: Pantallazo
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux system packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-tk
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+      - name: Build one-file binary
+        run: pyinstaller --onefile --windowed --name Pantallazo --icon ${{ matrix.icon }} pantallazo.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pantallazo-${{ runner.os }}
+          path: dist/${{ matrix.name }}

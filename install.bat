@@ -5,12 +5,12 @@ where py >nul 2>nul && set PY=py
 if not defined PY where python >nul 2>nul && set PY=python
 if not defined PY goto :nopy
 
-echo Instalando PyPrintScreen...
-%PY% -m venv .venv || goto :err
+echo Instalando Pantallazo...
+if not exist .venv (%PY% -m venv .venv) || goto :err
 .venv\Scripts\python -m pip install -q -r requirements.txt || goto :err
-powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\PyPrintScreen.lnk');$s.TargetPath='%~dp0.venv\Scripts\pythonw.exe';$s.Arguments='\"%~dp0pyprintscreen.py\"';$s.WorkingDirectory='%~dp0';$s.Save()"
+powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Pantallazo.lnk');$s.TargetPath='%~dp0.venv\Scripts\pythonw.exe';$s.Arguments='\"%~dp0pantallazo.py\"';$s.WorkingDirectory='%~dp0';$s.IconLocation='%~dp0icon.ico';$s.Save()"
 echo.
-echo LISTO. Tienes un acceso directo "PyPrintScreen" en el escritorio.
+echo LISTO. Tienes un acceso directo "Pantallazo" en el escritorio.
 pause
 exit /b 0
 
