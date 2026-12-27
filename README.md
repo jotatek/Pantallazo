@@ -1,72 +1,169 @@
+<div align="center">
+
+<img src="icon.png" width="110" alt="Logo de Pantallazo">
+
 # Pantallazo
 
-Capturas de pantalla con marca de agua, clon ligero del diálogo **Watermark Format** de Gadwin PrintScreen.
-Python 3 + Tkinter + Pillow + mss + pynput + pystray. Un solo archivo: `pantallazo.py`.
-Funciona en **Windows**, **Linux X11** y **Linux Wayland** (KDE Plasma, GNOME, etc.).
-Interfaz en español por defecto, con botón para cambiar a inglés.
+**Capturas de pantalla con marca de agua desde un círculo flotante, para Windows y Linux.**
 
-## Instalar
+![Python](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)
+![Plataformas](https://img.shields.io/badge/Plataformas-Windows%20%7C%20Linux-555)
 
-**Windows:** doble clic en `install.bat` (si no hay Python, lo instala con `winget`).
-Crea `.venv` y un acceso directo `Pantallazo` en el escritorio con `icon.ico`.
+</div>
 
-**Linux:**
+---
+
+## Índice
+
+- [Funciones](#funciones)
+- [Instalación](#instalación)
+- [Uso](#uso)
+- [Configuración](#configuración)
+- [Compatibilidad](#compatibilidad)
+- [Solución de problemas](#solución-de-problemas)
+- [Actualizar y desinstalar](#actualizar-y-desinstalar)
+- [Desarrollo](#desarrollo)
+
+## Funciones
+
+- **Círculo flotante** con tres capturas: pantalla, región y ventana. Se puede arrastrar y no debe salir en las capturas.
+- **Marca de agua** configurable: texto con fecha y hora, fuente, color, ángulo, alineación y opacidad, con vista previa.
+- **Después de capturar:** guardar en `png`, `jpg` o `bmp`, copiar al portapapeles y abrir el archivo.
+- **Opciones de imagen:** redimensionar e incluir el cursor.
+- **Atajos globales** (Windows y Linux X11) e icono en la bandeja.
+- **Línea de órdenes** para asignar capturas a atajos del escritorio.
+- **Español e inglés**, y aviso de versiones nuevas en *Acerca de*.
+
+## Instalación
+
+Descarga el proyecto con `git clone` o con **Code → Download ZIP**:
+
+```bash
+git clone https://github.com/jotatek/Pantallazo.git
+cd Pantallazo
+```
+
+No muevas la carpeta después de instalar: los accesos directos apuntan a ella.
+
+### Windows
+
+1. Haz doble clic en `install.bat`.
+2. Si no tienes Python, el instalador intenta instalarlo con `winget`. Cuando termine, cierra la ventana y ejecuta `install.bat` otra vez.
+3. Abre el acceso directo **Pantallazo** del escritorio.
+
+### Linux
+
 ```bash
 bash install.sh
 ```
-Instala Python, Tkinter, `xclip` y la herramienta de captura según el escritorio
-(`spectacle` en KDE, `gnome-screenshot` en GNOME, `scrot` en otros), crea `.venv`
-y genera `~/.local/share/applications/pantallazo.desktop` con `icon.png`.
-Se usa `bash install.sh` porque al subir por la web de GitHub se pierde el bit ejecutable.
+
+El script admite `apt`, `dnf` y `pacman` (Debian, Ubuntu, Fedora, Arch, CachyOS...). Instala las dependencias, crea un entorno `.venv` y añade **Pantallazo** al menú de aplicaciones.
+
+En Wayland, instala además `wl-clipboard` para copiar al portapapeles.
 
 ## Uso
 
-Abre **Pantallazo** y usa los botones de la barra inferior o el icono de la bandeja:
-- **Pantalla completa**, **Región** (arrastra con el ratón; `Esc` cancela) y **Ventana** (resaltada en rojo; `Esc` cancela).
-- Pestañas laterales: **Preferencias**, **Atajos**, **Imagen** y **Post-captura**.
-- En **Imagen**, activa *Añadir marca de agua* y pulsa `...` para abrir **Watermark Format**
-  (texto con variables de fecha como `%#d-%b-%y %#H.%M`, fuente, estilo, alineación,
-  ángulo, color, opacidad y vista previa en vivo).
-- *Post-captura*: guardar en carpeta (`png`/`jpg`/`bmp`, patrón `strftime`), copiar al
-  portapapeles (`CF_DIB` en Windows; `wl-copy`/`xclip` en Linux) y abrir tras guardar.
-- Al cerrar la ventana se minimiza a la bandeja (configurable en Preferencias).
-  *Iniciar con el sistema, oculta* usa la clave `Run` de Windows o
-  `~/.config/autostart/pantallazo.desktop` en Linux.
+Abre **Pantallazo** y aparecerá el círculo flotante.
 
-### Atajos
+| Acción | Resultado |
+|---|---|
+| Clic en **Pantalla** | Captura la pantalla |
+| Clic en **Región** | Arrastra para elegir la zona (`Esc` cancela) |
+| Clic en **Ventana** | Haz clic en la ventana que quieras |
+| Arrastrar el círculo | Lo cambia de sitio |
+| Clic derecho | **Configuración** o **Cerrar** |
+| Clic en **✕** | Cierra el círculo |
 
-En Windows y Linux/X11 los atajos globales se registran con `pynput` y se graban
-pulsando las teclas en los campos de la pestaña **Atajos** (`<print_screen>`,
-`<ctrl>+<print_screen>`, `<ctrl>+<shift>+<print_screen>` por defecto).
+Las capturas se guardan por defecto en la carpeta `Pictures` de tu usuario.
 
-**En Wayland el sistema no permite atajos globales.** Asígnale atajos a tu escritorio
-(KDE: *Ajustes del sistema → Atajos de teclado*; GNOME: *Atajos personalizados*)
-apuntando a una captura de un solo disparo:
+### Línea de órdenes
+
+Desde la carpeta del proyecto, en Linux usa `.venv/bin/python` y en Windows `.venv\Scripts\python`:
 
 ```bash
-pantallazo.py --full      # pantalla completa
-pantallazo.py --region    # seleccionar región
-pantallazo.py --window    # seleccionar ventana (solo X11/Windows)
+.venv/bin/python pantallazo.py [opción]
 ```
 
-Estos modos no abren ventana ni bandeja: capturan, guardan, notifican y salen.
-En Wayland la captura se pide a `grim`, `spectacle -b -n -f -o`, `gnome-screenshot -f`,
-`scrot` o `import -window root` (nunca a `mss`, que devuelve negro en Wayland),
-y el modo Ventana avisa y sugiere usar Región.
+| Opción | Función |
+|---|---|
+| *(ninguna)* o `--menu` | Abre el círculo flotante |
+| `--full` | Captura la pantalla y sale |
+| `--region` | Captura una región y sale |
+| `--window` | Captura una ventana y sale |
+| `--hidden` | Arranca en la bandeja, con atajos globales |
 
-> **KDE con script de tiling (Krohnkite/Polonium):** excluye la clase de ventana
-> `Pantallazo` (o `python`) del modo mosaico, para que el overlay de selección no se
-> coloque en mosaico y cubra toda la pantalla.
+### Atajos de teclado
+
+Con `--hidden` (es lo que usa *Iniciar con el sistema*), en Windows y X11:
+
+| Atajo | Captura |
+|---|---|
+| `ImprPant` | Pantalla |
+| `Ctrl` + `ImprPant` | Región |
+| `Ctrl` + `Shift` + `ImprPant` | Ventana |
+
+En **Wayland** no hay atajos globales propios. Créalos en tu escritorio (en KDE: *Preferencias del sistema → Teclado → Atajos de teclado*) con una orden como:
+
+```
+/ruta/a/Pantallazo/.venv/bin/python /ruta/a/Pantallazo/pantallazo.py --region
+```
 
 ## Configuración
 
-`~/.pantallazo.json` (migra automáticamente `~/.pyprintscreen.json` si existe).
+Haz **clic derecho sobre el círculo → Configuración**.
 
-## Generar iconos y binarios
+| Pestaña | Contenido |
+|---|---|
+| Preferencias | Ocultar al capturar, bandeja e inicio con el sistema |
+| Atajos | Combinaciones de teclas |
+| Imagen | Cursor, tamaño y marca de agua |
+| Post-captura | Carpeta, formato, nombre, portapapeles y apertura |
+| Acerca de | Versión, repositorio y actualizaciones |
 
-`python pantallazo.py --export-icons` regenera `icon.png` (256 px) e `icon.ico` (16–256 px)
-a partir del logotipo "Visor" dibujado por código con Pillow.
+El nombre del archivo y el texto de la marca de agua admiten códigos de fecha como `%d`, `%m`, `%Y`, `%H` y `%M`.
 
-El workflow `.github/workflows/build.yml` genera con PyInstaller (`--onefile --windowed`)
-`Pantallazo.exe` para Windows y `Pantallazo` para Linux al hacer un release/tag o a mano
-desde *Actions → Build*.
+Los ajustes se guardan en `~/.pantallazo.json`.
+
+## Compatibilidad
+
+| Sistema | Estado |
+|---|---|
+| Windows | Compatible por diseño; las últimas funciones están pendientes de prueba |
+| Linux X11 | Compatible |
+| Linux Wayland (KDE) | Compatible; la captura de ventana requiere Spectacle |
+| Linux Wayland (otros) | Sin captura de ventana si no está Spectacle |
+
+**Limitaciones conocidas**
+
+- Con varios monitores, el soporte es limitado.
+- En Windows, el círculo no muestra aviso al guardar.
+- En Wayland, el círculo puede comportarse de forma distinta según el compositor.
+
+## Solución de problemas
+
+| Problema | Solución |
+|---|---|
+| Sigue saliendo la versión antigua | Ciérrala del todo y comprueba la versión en *Acerca de* |
+| No copia al portapapeles en Linux | Instala `wl-clipboard` (Wayland) o `xclip` (X11) |
+| `ImprPant` abre Recortes en Windows | Desactívalo en *Configuración → Accesibilidad → Teclado* |
+| El selector de región sale en mosaico | Excluye `Pantallazo` del script de tiling (Krohnkite, Polonium) |
+
+Si el fallo continúa, ejecuta la app desde una terminal y [abre una incidencia](https://github.com/jotatek/Pantallazo/issues) con el mensaje y tu sistema.
+
+## Actualizar y desinstalar
+
+**Actualizar:** ejecuta `git pull` (o descarga de nuevo el ZIP sobre la misma carpeta) y reinicia la app.
+
+**Desinstalar:**
+
+1. Desmarca *Iniciar con el sistema*.
+2. Borra la carpeta del proyecto y el acceso directo (en Linux, `~/.local/share/applications/pantallazo.desktop`).
+3. Opcional: borra `~/.pantallazo.json`.
+
+## Desarrollo
+
+Hecho con Python, Tkinter, [Pillow](https://python-pillow.org/), mss, pynput y pystray. Todo el código está en `pantallazo.py`.
+
+- Sube `VERSION` en cada publicación para que funcione el aviso de actualizaciones.
+- `python pantallazo.py --export-icons` regenera los iconos.
+- GitHub Actions compila los ejecutables al subir una etiqueta `v*` o al lanzar el flujo **Build** a mano. Se descargan como artefactos de la ejecución.
