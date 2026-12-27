@@ -899,13 +899,17 @@ class WatermarkDialog(tk.Toplevel):
 
 # ------------------------------------------------------------------ autostart
 def set_autostart(enabled):
+    frozen = getattr(sys, "frozen", False)
     try:
         if IS_WIN:
             import winreg
             pythonw = os.path.join(sys.prefix, "pythonw.exe")
             if not os.path.exists(pythonw):
                 pythonw = sys.executable
-            cmd = f'"{pythonw}" "{os.path.abspath(__file__)}" --hidden'
+            if frozen:
+                cmd = f'"{sys.executable}" --hidden'
+            else:
+                cmd = f'"{pythonw}" "{os.path.abspath(__file__)}" --hidden'
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
                                 r"Software\Microsoft\Windows\CurrentVersion\Run",
                                 0, winreg.KEY_WRITE) as key:
@@ -921,9 +925,12 @@ def set_autostart(enabled):
             if enabled:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.png")
+                cmd = f'"{sys.executable}"'
+                if not frozen:
+                    cmd += f' "{os.path.abspath(__file__)}"'
                 with open(path, "w", encoding="utf-8") as f:
                     f.write("[Desktop Entry]\nType=Application\nName=Pantallazo\n"
-                            f"Exec={sys.executable} {os.path.abspath(__file__)} --hidden\n"
+                            f"Exec={cmd} --hidden\n"
                             f"Icon={icon}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
             else:
                 try:
@@ -975,6 +982,32 @@ def combo_from_event(e):
     if key:
         parts.append(key)
     return "+".join(parts)
+
+
+# ------------------------------------------------------------------ atajos globales
+HOTKEY_MODS = frozenset((keyboard.Key.ctrl, keyboard.Key.shift, keyboard.Key.alt, keyboard.Key.cmd))
+
+
+class ExactHotKeys(keyboard.Listener):
+    """Como GlobalHotKeys, pero los modificadores deben coincidir exactamente:
+    <ctrl>+<print_screen> no dispara también <print_screen>."""
+
+    def __init__(self, mapping):
+        self._combos = [(frozenset(keyboard.HotKey.parse(k)), fn) for k, fn in mapping.items()]
+        self._held = set()
+        super().__init__(on_press=self._press, on_release=self._release)
+
+    def _press(self, key):
+        key = self.canonical(key)
+        if key in self._held:  # autorrepetición
+            return
+        self._held.add(key)
+        for combo, fn in self._combos:
+            if key in combo and combo <= self._held and self._held & HOTKEY_MODS == combo & HOTKEY_MODS:
+                fn()
+
+    def _release(self, key):
+        self._held.discard(self.canonical(key))
 
 
 # ------------------------------------------------------------------ aplicación principal
@@ -1279,10 +1312,10 @@ class App:
             return  # el sistema no permite atajos globales
         try:
             mapping = {
-                normalize_hotkey(self.cfg[k]): (lambda m: self.q.put(m))(m)
+                normalize_hotkey(self.cfg[k]): (lambda m=m: self.q.put(m))
                 for k, m in zip(HOTKEY_KEYS, ("full", "region", "window"))
             }
-            self.listener = keyboard.GlobalHotKeys(mapping)
+            self.listener = ExactHotKeys(mapping)
             self.listener.start()
         except Exception as e:
             self.listener = None
@@ -1350,8 +1383,6 @@ class App:
                 try: os.unlink(tmp)
                 except Exception: pass
                 def done(crop, click_box=None):
-                    if self.cfg["cursor"] and click_box:
-                        draw_cursor(crop, click_box[2] - click_box[0] // 2, click_box[3] - click_box[1] // 2)
                     self.save_and_show(crop, was_visible)
                 def cancel():
                     self.notify(tr("cancel_msg"), tr("cancel_title"))
@@ -1366,19 +1397,18 @@ class App:
                 return
 
             def done(crop, click_box=None):
-                if self.cfg["cursor"] and click_box:
-                    draw_cursor(crop, click_box[2] - click_box[0] // 2, click_box[3] - click_box[1] // 2)
                 self.save_and_show(crop, was_visible)
 
             def cancel():
                 self.notify(tr("cancel_msg"), tr("cancel_title"))
                 self.finish_capture(was_visible, True)
 
+            if self.cfg["cursor"]:
+                p = mouse_pos()
+                if p:
+                    draw_cursor(img, p[0], p[1])
+
             if mode == "full":
-                if self.cfg["cursor"]:
-                    p = mouse_pos()
-                    if p:
-                        draw_cursor(img, p[0], p[1])
                 self.save_and_show(img, was_visible)
             elif mode == "region":
                 RegionOverlay(self.root, img, done, cancel)
@@ -1444,6 +1474,10 @@ def cli_capture(mode):
         notify_desktop(err or tr("grab_fail"), tr("error"))
         print(err or tr("grab_fail"), file=sys.stderr)
         return 1
+    if cfg["cursor"]:
+        p = mouse_pos()
+        if p:
+            draw_cursor(img, p[0], p[1])
     if mode in ("region", "window"):
         if mode == "window" and WAYLAND:
             notify_desktop(tr("wayland_win"), tr("error"))
@@ -1454,8 +1488,6 @@ def cli_capture(mode):
         result = {}
 
         def done(crop, click_box=None):
-            if cfg["cursor"] and click_box:
-                draw_cursor(crop, click_box[2] - click_box[0] // 2, click_box[3] - click_box[1] // 2)
             result["img"] = crop
             root.quit()
 
